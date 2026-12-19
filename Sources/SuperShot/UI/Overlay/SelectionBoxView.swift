@@ -270,8 +270,11 @@ public class CaptureOverlayContentView: NSView, NSTextFieldDelegate {
 
     public var selectionRect: CGRect = .zero {
         didSet {
-            toolbarsViewModel.selectionRect = selectionRect
+            guard selectionRect != oldValue else { return }
             updateToolbarPositions()
+            if toolbarsViewModel.selectionRect != selectionRect {
+                toolbarsViewModel.selectionRect = selectionRect
+            }
             needsDisplay = true
         }
     }
@@ -286,6 +289,8 @@ public class CaptureOverlayContentView: NSView, NSTextFieldDelegate {
 
     private var verticalToolbarHost: NSHostingView<VerticalAnnotationToolbarView>?
     private var horizontalToolbarHost: NSHostingView<HorizontalActionToolbarView>?
+    private var cachedVerticalToolbarSize: CGSize?
+    private var cachedHorizontalToolbarSize: CGSize?
     public private(set) var activeTextField: NSTextField?
     private var editingObjectID: UUID?
     private var preEditTextSnapshot: String?
@@ -556,8 +561,16 @@ public class CaptureOverlayContentView: NSView, NSTextFieldDelegate {
             return
         }
 
-        let vFitting = verticalToolbarHost?.fittingSize ?? ToolbarLayoutCalculator.verticalToolbarSize
-        let hFitting = horizontalToolbarHost?.fittingSize ?? ToolbarLayoutCalculator.horizontalToolbarSize
+        let vFitting = cachedVerticalToolbarSize ?? {
+            let measured = verticalToolbarHost?.fittingSize ?? ToolbarLayoutCalculator.verticalToolbarSize
+            cachedVerticalToolbarSize = measured
+            return measured
+        }()
+        let hFitting = cachedHorizontalToolbarSize ?? {
+            let measured = horizontalToolbarHost?.fittingSize ?? ToolbarLayoutCalculator.horizontalToolbarSize
+            cachedHorizontalToolbarSize = measured
+            return measured
+        }()
         let vSize = CGSize(
             width: max(ToolbarLayoutCalculator.verticalToolbarSize.width, vFitting.width),
             height: max(ToolbarLayoutCalculator.verticalToolbarSize.height, vFitting.height)
@@ -576,8 +589,12 @@ public class CaptureOverlayContentView: NSView, NSTextFieldDelegate {
 
         verticalToolbarHost?.frame = resolved.vertical
         horizontalToolbarHost?.frame = resolved.horizontal
-        toolbarsViewModel.verticalToolbarFrame = resolved.vertical
-        toolbarsViewModel.canvasBounds = bounds
+        if toolbarsViewModel.verticalToolbarFrame != resolved.vertical {
+            toolbarsViewModel.verticalToolbarFrame = resolved.vertical
+        }
+        if toolbarsViewModel.canvasBounds != bounds {
+            toolbarsViewModel.canvasBounds = bounds
+        }
         updateToolbarVisibility()
     }
 
@@ -686,9 +703,10 @@ public class CaptureOverlayContentView: NSView, NSTextFieldDelegate {
                 handlePath.stroke()
             }
 
-            // Step 5: Draw live dimension badge & quick copy action pill
-            drawDimensionBadge(in: context)
-            drawQuickCopyPill(in: context)
+            // Step 5: Draw live dimension badge & quick copy action pill (compute badge frame once per draw)
+            let badgeFrame = dimensionBadgeFrame()
+            drawDimensionBadge(badgeFrame: badgeFrame, in: context)
+            drawQuickCopyPill(badgeFrame: badgeFrame, in: context)
         }
         context.restoreGState()
 
@@ -944,12 +962,7 @@ public class CaptureOverlayContentView: NSView, NSTextFieldDelegate {
             scaleFactor: capturedScreen.displayInfo.scaleFactor,
             includeAspectRatio: true
         )
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .medium),
-            .foregroundColor: NSColor.white
-        ]
-        let str = NSAttributedString(string: text, attributes: attributes)
-        let textSize = str.size()
+        let textSize = OverlayTextRenderer.measure(text: text, style: .dimensionBadge)
         let badgeSize = CGSize(
             width: max(ToolbarPositionCalculator.badgeSize.width, textSize.width + 16.0),
             height: 22.0
@@ -962,16 +975,13 @@ public class CaptureOverlayContentView: NSView, NSTextFieldDelegate {
     }
 
     public func quickCopyPillFrame() -> CGRect {
-        let badgeFrame = dimensionBadgeFrame()
+        return quickCopyPillFrame(usingBadgeFrame: dimensionBadgeFrame())
+    }
+
+    private func quickCopyPillFrame(usingBadgeFrame badgeFrame: CGRect) -> CGRect {
         guard !selectionRect.isEmpty, !badgeFrame.isEmpty else { return .zero }
         let text = LocalizationManager.shared.tr(.quickCopy)
-        let font = NSFont.systemFont(ofSize: 11, weight: .semibold)
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: NSColor.white
-        ]
-        let str = NSAttributedString(string: text, attributes: attributes)
-        let textSize = str.size()
+        let textSize = OverlayTextRenderer.measure(text: text, style: .quickCopyPill)
         let pillW = max(56.0, textSize.width + 28.0)
         let pillH = badgeFrame.height
 
@@ -986,21 +996,14 @@ public class CaptureOverlayContentView: NSView, NSTextFieldDelegate {
         return CGRect(x: x, y: y, width: pillW, height: pillH)
     }
 
-    private func drawDimensionBadge(in context: CGContext) {
+    private func drawDimensionBadge(badgeFrame: CGRect, in context: CGContext) {
+        guard !badgeFrame.isEmpty else { return }
         let text = SelectionBoxGeometry.formatDimensionBadge(
             width: selectionRect.width,
             height: selectionRect.height,
             scaleFactor: capturedScreen.displayInfo.scaleFactor,
             includeAspectRatio: true
         )
-
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .medium),
-            .foregroundColor: NSColor.white
-        ]
-        let str = NSAttributedString(string: text, attributes: attributes)
-        let textSize = str.size()
-        let badgeFrame = dimensionBadgeFrame()
 
         let badgePath = NSBezierPath(roundedRect: badgeFrame, xRadius: 4.0, yRadius: 4.0)
         let fillColor = isHoveringDimensionBadge ? NSColor.black.withAlphaComponent(0.85) : NSColor.black.withAlphaComponent(0.75)
@@ -1013,17 +1016,17 @@ public class CaptureOverlayContentView: NSView, NSTextFieldDelegate {
             badgePath.stroke()
         }
 
-        let textRect = CGRect(
-            x: badgeFrame.midX - textSize.width / 2.0,
-            y: badgeFrame.midY - textSize.height / 2.0,
-            width: textSize.width,
-            height: textSize.height
+        OverlayTextRenderer.drawCentered(
+            text: text,
+            in: badgeFrame,
+            style: .dimensionBadge,
+            context: context,
+            isFlipped: false
         )
-        str.draw(in: textRect)
     }
 
-    private func drawQuickCopyPill(in context: CGContext) {
-        let pillFrame = quickCopyPillFrame()
+    private func drawQuickCopyPill(badgeFrame: CGRect, in context: CGContext) {
+        let pillFrame = quickCopyPillFrame(usingBadgeFrame: badgeFrame)
         guard !pillFrame.isEmpty else { return }
 
         let pillPath = NSBezierPath(roundedRect: pillFrame, xRadius: 4.0, yRadius: 4.0)
@@ -1044,13 +1047,6 @@ public class CaptureOverlayContentView: NSView, NSTextFieldDelegate {
         }
 
         let text = LocalizationManager.shared.tr(.quickCopy)
-        let font = NSFont.systemFont(ofSize: 11, weight: .semibold)
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: NSColor.white
-        ]
-        let str = NSAttributedString(string: text, attributes: attrs)
-        let textSize = str.size()
 
         var textStartX = pillFrame.minX + 8.0
         let iconSize: CGFloat = 11.0
@@ -1065,23 +1061,19 @@ public class CaptureOverlayContentView: NSView, NSTextFieldDelegate {
             textStartX = iconRect.maxX + 4.0
         }
 
-        let textRect = CGRect(
+        OverlayTextRenderer.drawLeftAligned(
+            text: text,
             x: textStartX,
-            y: pillFrame.midY - textSize.height / 2.0,
-            width: textSize.width,
-            height: textSize.height
+            midY: pillFrame.midY,
+            style: .quickCopyPill,
+            context: context,
+            isFlipped: false
         )
-        str.draw(in: textRect)
     }
 
     private func drawInstructionBanner(in context: CGContext) {
         let instruction = LocalizationManager.shared.tr(.captureOverlayInstruction)
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 13, weight: .medium),
-            .foregroundColor: NSColor.white
-        ]
-        let str = NSAttributedString(string: instruction, attributes: attrs)
-        let textSize = str.size()
+        let textSize = OverlayTextRenderer.measure(text: instruction, style: .instructionBanner)
         let padX: CGFloat = 18.0
         let padY: CGFloat = 9.0
         let pillW = textSize.width + padX * 2
@@ -1101,12 +1093,13 @@ public class CaptureOverlayContentView: NSView, NSTextFieldDelegate {
         pillPath.lineWidth = 1.0
         pillPath.stroke()
 
-        str.draw(in: CGRect(
-            x: pillRect.minX + padX,
-            y: pillRect.minY + padY,
-            width: textSize.width,
-            height: textSize.height
-        ))
+        OverlayTextRenderer.drawCentered(
+            text: instruction,
+            in: pillRect,
+            style: .instructionBanner,
+            context: context,
+            isFlipped: false
+        )
     }
 
     public func showHUDNotification(text: String) {
@@ -1142,12 +1135,7 @@ public class CaptureOverlayContentView: NSView, NSTextFieldDelegate {
     }
 
     private func drawToolFeedbackHUD(text: String, in context: CGContext) {
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
-            .foregroundColor: NSColor.white
-        ]
-        let str = NSAttributedString(string: text, attributes: attrs)
-        let textSize = str.size()
+        let textSize = OverlayTextRenderer.measure(text: text, style: .toolFeedbackHUD)
         let padX: CGFloat = 14.0
         let padY: CGFloat = 6.0
         let pillW = textSize.width + padX * 2
@@ -1168,13 +1156,13 @@ public class CaptureOverlayContentView: NSView, NSTextFieldDelegate {
         borderPath.lineWidth = 1.0
         borderPath.stroke()
 
-        let textRect = CGRect(
-            x: pillRect.midX - textSize.width / 2.0,
-            y: pillRect.midY - textSize.height / 2.0,
-            width: textSize.width,
-            height: textSize.height
+        OverlayTextRenderer.drawCentered(
+            text: text,
+            in: pillRect,
+            style: .toolFeedbackHUD,
+            context: context,
+            isFlipped: false
         )
-        str.draw(in: textRect)
     }
 
     private func drawCrosshairGuides(at point: CGPoint, in context: CGContext) {

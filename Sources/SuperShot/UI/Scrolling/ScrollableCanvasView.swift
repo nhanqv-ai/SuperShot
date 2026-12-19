@@ -163,12 +163,7 @@ public final class ScrollableAnnotationDocumentView: NSView, NSTextFieldDelegate
     }
 
     private func drawToolFeedbackHUD(text: String, in visibleRect: CGRect, context: CGContext) {
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
-            .foregroundColor: NSColor.white
-        ]
-        let str = NSAttributedString(string: text, attributes: attrs)
-        let textSize = str.size()
+        let textSize = OverlayTextRenderer.measure(text: text, style: .toolFeedbackHUD)
         let padX: CGFloat = 14.0
         let padY: CGFloat = 6.0
         let pillW = textSize.width + padX * 2
@@ -189,13 +184,13 @@ public final class ScrollableAnnotationDocumentView: NSView, NSTextFieldDelegate
         borderPath.lineWidth = 1.0
         borderPath.stroke()
 
-        let textRect = CGRect(
-            x: pillRect.midX - textSize.width / 2.0,
-            y: pillRect.midY - textSize.height / 2.0,
-            width: textSize.width,
-            height: textSize.height
+        OverlayTextRenderer.drawCentered(
+            text: text,
+            in: pillRect,
+            style: .toolFeedbackHUD,
+            context: context,
+            isFlipped: true
         )
-        str.draw(in: textRect)
     }
 
     // MARK: - Viewport Drawing
