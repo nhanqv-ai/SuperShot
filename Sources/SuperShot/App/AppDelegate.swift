@@ -10,6 +10,43 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, CaptureOverlayW
     public static let canonicalVersion = "1.0.35"
     public static let canonicalBuild = "35"
 
+    private static let terminationGuardLock = NSLock()
+    private static var hasInstalledProcessTerminationGuards = false
+    public private(set) var isAutomaticTerminationDisabled: Bool = false
+    public private(set) var residentActivityToken: NSObjectProtocol?
+
+    /// Disables macOS Automatic Termination (TAL) and Sudden Termination once per process
+    /// after NSApplication is initialized, so SwiftUI's App lifecycle cannot re-enable TAL.
+    public static func installProcessTerminationGuards() {
+        terminationGuardLock.lock()
+        defer { terminationGuardLock.unlock() }
+        ProcessInfo.processInfo.automaticTerminationSupportEnabled = false
+        guard !hasInstalledProcessTerminationGuards else { return }
+        hasInstalledProcessTerminationGuards = true
+        ProcessInfo.processInfo.disableAutomaticTermination("SuperShot resident menu bar utility")
+        ProcessInfo.processInfo.disableSuddenTermination()
+        AppLogger.lifecycle.info("Installed resident process termination guards (Automatic & Sudden Termination disabled)")
+    }
+
+    /// Configures resident lifecycle protections on AppDelegate launch (idempotent).
+    /// Retains a ProcessInfo activity token with automatic & sudden termination disabled
+    /// and re-asserts automaticTerminationSupportEnabled = false on the next runloop turn
+    /// in case SwiftUI's App lifecycle toggles it after launch.
+    public func configureResidentLifecycleProtection() {
+        if residentActivityToken == nil {
+            residentActivityToken = ProcessInfo.processInfo.beginActivity(
+                options: [.automaticTerminationDisabled, .suddenTerminationDisabled],
+                reason: "SuperShot resident menu bar utility"
+            )
+        }
+        Self.installProcessTerminationGuards()
+        isAutomaticTerminationDisabled = true
+        DispatchQueue.main.async { [weak self] in
+            guard self != nil else { return }
+            ProcessInfo.processInfo.automaticTerminationSupportEnabled = false
+        }
+    }
+
     // Core Managers & Services
     public var storageManager: StorageManager!
     public var appSettings: AppSettings!
@@ -26,6 +63,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, CaptureOverlayW
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
+        configureResidentLifecycleProtection()
+        AppLogger.lifecycle.info("applicationDidFinishLaunching version=\(Self.canonicalVersion, privacy: .public) build=\(Self.canonicalBuild, privacy: .public)")
 
         // 1. Enforce runtime menu bar accessory mode (LSUIElement safeguard)
         NSApplication.shared.setActivationPolicy(.accessory)
@@ -144,6 +183,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, CaptureOverlayW
         let mouseLocation = NSEvent.mouseLocation
         guard let capturedScreen = ScreenCaptureManager.shared.captureScreen(at: mouseLocation)
                 ?? ScreenCaptureManager.shared.captureMainScreen() else {
+            AppLogger.capture.error("Failed to capture screen bitmap for region capture. Check Screen Recording permissions.")
             NSLog("SuperShot: Failed to capture screen bitmap. Check Screen Recording permissions.")
             return
         }
@@ -166,6 +206,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, CaptureOverlayW
         let mouseLocation = NSEvent.mouseLocation
         guard let capturedScreen = ScreenCaptureManager.shared.captureScreen(at: mouseLocation)
                 ?? ScreenCaptureManager.shared.captureMainScreen() else {
+            AppLogger.capture.error("Failed to capture screen bitmap for scrolling capture. Check Screen Recording permissions.")
             NSLog("SuperShot: Failed to capture screen bitmap for scrolling capture. Check Screen Recording permissions.")
             return
         }
@@ -410,6 +451,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, CaptureOverlayW
         DispatchQueue.main.async { [weak self] in
             self?.activeStitchedPreviewPanel?.close()
             self?.activeStitchedPreviewPanel = nil
+            AppLogger.capture.error("Scrolling capture failed: \(error, privacy: .public)")
             NSLog("SuperShot: Scrolling capture failed: \(error)")
         }
     }
@@ -522,6 +564,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, CaptureOverlayW
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        AppLogger.lifecycle.notice("applicationWillTerminate invoked")
+        if let token = residentActivityToken {
+            ProcessInfo.processInfo.endActivity(token)
+            residentActivityToken = nil
+        }
         hotKeyManager?.unregisterAll()
         activeOverlayWindow?.close()
         activeScrollRegionBorderWindow?.close()
