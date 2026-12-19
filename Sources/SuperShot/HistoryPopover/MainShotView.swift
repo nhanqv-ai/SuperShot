@@ -191,7 +191,11 @@ public struct MainShotView: View {
                     )
             )
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .background(WindowAccessor { win in self.hostWindow = win })
+            .background(WindowAccessor { win in
+                if self.hostWindow !== win {
+                    self.hostWindow = win
+                }
+            })
             .onAppear {
                 ThumbnailHoverPreviewPanel.shared.storageManager = storageManager
                 installKeyboardMonitor()

@@ -106,6 +106,9 @@ struct VerificationRunner {
         // 27. Cycle 20 Latent Bug Fixes & Multi-Display Edge Cases
         Cycle20Tests.run(sandboxDir: sandboxURL.appendingPathComponent("Cycle20Test"))
 
+        // 28. Stability & Crash Regression Tests
+        StabilityRegressionTests.run(projectRoot: projectRoot)
+
         let elapsed = Date().timeIntervalSince(startTimestamp)
         print("\nVerification completed in \(String(format: "%.3f", elapsed)) seconds.")
 
