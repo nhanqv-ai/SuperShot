@@ -6,9 +6,9 @@ import SuperShotCore
 
 public final class AppDelegate: NSObject, NSApplicationDelegate, CaptureOverlayWindowDelegate, ScrollingCaptureDelegate {
     public static var shared: AppDelegate?
-    // Canonical Application Version: 1.0.35 (Build 35)
-    public static let canonicalVersion = "1.0.35"
-    public static let canonicalBuild = "35"
+    // Canonical Application Version: 1.0.36 (Build 36)
+    public static let canonicalVersion = "1.0.36"
+    public static let canonicalBuild = "36"
 
     private static let terminationGuardLock = NSLock()
     private static var hasInstalledProcessTerminationGuards = false

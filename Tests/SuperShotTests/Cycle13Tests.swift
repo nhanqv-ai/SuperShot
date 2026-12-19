@@ -153,8 +153,8 @@ public struct Cycle13Tests {
         // ---------------------------------------------------------------------
         // F10: Canonical Version Verification
         // ---------------------------------------------------------------------
-        TestHarness.assertEqual(UpdateManager.shared.currentVersion, "1.0.35", "F10: UpdateManager currentVersion is 1.0.35")
-        let diag = AboutSettingsTab.diagnosticString(version: "1.0.35")
-        TestHarness.assertTrue(diag.contains("SuperShot v1.0.35"), "F10: Diagnostic string contains v1.0.35")
+        TestHarness.assertEqual(UpdateManager.shared.currentVersion, "1.0.36", "F10: UpdateManager currentVersion is 1.0.36")
+        let diag = AboutSettingsTab.diagnosticString(version: "1.0.36")
+        TestHarness.assertTrue(diag.contains("SuperShot v1.0.36"), "F10: Diagnostic string contains v1.0.36")
     }
 }

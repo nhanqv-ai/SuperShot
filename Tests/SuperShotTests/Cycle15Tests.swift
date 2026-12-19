@@ -207,9 +207,9 @@ public struct Cycle15Tests {
         // ---------------------------------------------------------------------
         // F11: Canonical Version Bump to v1.0.22 / Build 22
         // ---------------------------------------------------------------------
-        TestHarness.assertEqual(UpdateManager.shared.currentVersion, "1.0.35", "F11: UpdateManager currentVersion is 1.0.35")
-        let diagString = AboutSettingsTab.diagnosticString(version: "1.0.35")
-        TestHarness.assertTrue(diagString.contains("SuperShot v1.0.35"), "F11: Diagnostic string contains v1.0.35")
-        TestHarness.assertTrue(diagString.contains("• Build 35"), "Diagnostic string contains application • Build 35")
+        TestHarness.assertEqual(UpdateManager.shared.currentVersion, "1.0.36", "F11: UpdateManager currentVersion is 1.0.36")
+        let diagString = AboutSettingsTab.diagnosticString(version: "1.0.36")
+        TestHarness.assertTrue(diagString.contains("SuperShot v1.0.36"), "F11: Diagnostic string contains v1.0.36")
+        TestHarness.assertTrue(diagString.contains("• Build 36"), "Diagnostic string contains application • Build 36")
     }
 }
