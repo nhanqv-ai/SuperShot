@@ -287,8 +287,13 @@ public struct StabilityRegressionTests {
             "reportWindowIfNeeded must not fire synchronously"
         )
 
-        // Drain main run loop
-        RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        // Drain main run loop until async callback delivers (bounded wait)
+        let deadline = Date().addingTimeInterval(0.5)
+        while callbackCount == 0 && Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        // Pump one extra short slice to catch any unintended duplicate dispatch
+        RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02))
         TestHarness.assertEqual(
             callbackCount,
             1,
@@ -298,7 +303,10 @@ public struct StabilityRegressionTests {
 
         // Subsequent report for same window remains a no-op
         observer.reportWindowIfNeeded(window)
-        RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        let settleDeadline = Date().addingTimeInterval(0.05)
+        while Date() < settleDeadline {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
         TestHarness.assertEqual(callbackCount, 1, "Repeated updateNSView for same NSWindow must not re-fire callback")
     }
 }
